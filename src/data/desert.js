@@ -52,14 +52,14 @@ export const desertMesas = outcrops.flatMap((center, cluster) =>
     const index = cluster * 7 + member;
     const distance = center + (member - 1) * 22 + (random(index, 1) - .5) * 15;
     const side = member === 3 ? (cluster % 2 ? 1 : -1) : (cluster % 2 ? -1 : 1);
-    const width = member === 1 ? 21 + random(index, 3) * 7 : 12 + random(index, 3) * 10;
+    const width = member === 1 ? 18 + random(index, 3) * 6 : 10 + random(index, 3) * 8.5;
     // Keep the silhouette behind the exhibits, but let the rock wall visibly
     // approach the road instead of reading as a distant backdrop.
     const offset = width + 23 + random(index, 4) * 18 + (member === 0 ? 5 : 0);
     return {
       distance, side, width, offset,
       position: rooted(distance, side, offset, .4),
-      height: member === 1 ? 7.5 + random(index, 5) * 4.5 : 4.5 + random(index, 5) * 4.5,
+      height: member === 1 ? 5.2 + random(index, 5) * 2.8 : 3.2 + random(index, 5) * 2.8,
       depth: .55 + random(index, 6) * .38,
       rotation: random(index, 7) * Math.PI * 2,
       tone: index % 5,

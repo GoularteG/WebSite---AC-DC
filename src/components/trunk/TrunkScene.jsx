@@ -1,12 +1,13 @@
 import { SceneLoading, ScenePending } from '../loading/SceneLoading';
 import SceneReady from '../loading/SceneReady';
-import { Suspense, useEffect, useMemo } from 'react';
+import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { ContactShadows, Environment, Lightformer, RoundedBox, useGLTF } from '@react-three/drei';
 import { AdditiveBlending, Box3, CanvasTexture, CatmullRomCurve3, DoubleSide, Group, Mesh, RepeatWrapping, Shape, SRGBColorSpace, Vector3 } from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import { carAsset } from '../../data/assets';
+import { optimizeStaticModel, useStaticSubtree } from '../../utils/staticSceneOptimization';
 import BookModel from './BookModel';
 
 RectAreaLightUniformsLib.init();
@@ -23,12 +24,22 @@ function useSurface(kind) {
       ctx.strokeText('AC/DC',256,y);ctx.fillText('AC/DC',256,y);ctx.restore();
     };
     if(kind==='carpet'){
-      ctx.fillStyle='#303136';ctx.fillRect(0,0,512,512);
+      const img=ctx.createImageData(512,512),d=img.data;
+      for(let p=0;p<d.length;p+=4){d[p]=48;d[p+1]=49;d[p+2]=54;d[p+3]=255;}
       for(let i=0;i<22000;i++){
         const x=(i*97)%512,y=(i*173+Math.floor(i/512)*31)%512;
-        ctx.fillStyle=i%5===0?'#55575a':i%2?'#404247':'#25262a';
-        ctx.fillRect(x,y,i%7===0?2:1,i%3===0?4:2);
+        const w=i%7===0?2:1,h=i%3===0?4:2;
+        const r=i%5===0?85:i%2?64:37,g=i%5===0?87:i%2?66:38,b=i%5===0?90:i%2?71:42;
+        for(let dy=0;dy<h;dy++){
+          const py=y+dy;if(py>=512)break;
+          for(let dx=0;dx<w;dx++){
+            const px=x+dx;if(px>=512)break;
+            const idx=(py*512+px)*4;
+            d[idx]=r;d[idx+1]=g;d[idx+2]=b;d[idx+3]=255;
+          }
+        }
       }
+      ctx.putImageData(img,0,0);
       for(let i=0;i<28;i++){
         ctx.strokeStyle=i%3?'#191b2080':'#69686455';ctx.lineWidth=i%4===0?2:1;
         const x=(i*83)%512,y=(i*137)%512;
@@ -149,6 +160,7 @@ function splitTrunkLidGeometry(geometry) {
 }
 function ChargerTrunkBody({taillightGlow}) {
   const gltf = useGLTF(carAsset.url);
+  const groupRef = useRef();
   const model = useMemo(() => {
     const root = clone(gltf.scene);
     root.rotation.y = carAsset.rotationY;
@@ -235,13 +247,20 @@ function ChargerTrunkBody({taillightGlow}) {
       }
       offset.add(lidMesh);
     });
-    return { root, materials: [...materials.values(), ...lidMaterials.values()], geometries };
+    const optimized = optimizeStaticModel(root, { bakeVertexColors: true, stripLines: true, freezeMatrices: true });
+    geometries.forEach(g => g.dispose());
+    return {
+      root: optimized.group,
+      materials: [...materials.values(), ...lidMaterials.values(), ...optimized.materials],
+      geometries: optimized.geometries,
+    };
   }, [gltf.scene]);
   useEffect(() => () => {
     model.materials.forEach(m => m.dispose());
     model.geometries.forEach(g => g.dispose());
   }, [model]);
-  return <group name="charger-original-trunk-body">
+  useStaticSubtree(groupRef, [model]);
+  return <group ref={groupRef} name="charger-original-trunk-body">
     <group position={[0, -3.535, -10.52]} scale={4.78}>
       <primitive object={model.root} dispose={null}/>
     </group>
@@ -283,6 +302,7 @@ function TrunkHinges() {
   </group>;
 }
 function TrunkInterior() {
+  const groupRef=useRef();
   const carpet=useSurface('carpet');
   const taillightGlow=useMemo(()=>{
     const w=256,h=64,canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
@@ -302,7 +322,8 @@ function TrunkInterior() {
     const tex=new CanvasTexture(canvas);tex.colorSpace=SRGBColorSpace;return tex;
   },[]);
   useEffect(()=>()=>taillightGlow.dispose(),[taillightGlow]);
-  return <group>
+  useStaticSubtree(groupRef);
+  return <group ref={groupRef}>
     <ChargerTrunkBody taillightGlow={taillightGlow}/>
     <RoundedBox args={[6.68,.12,3.6]} position={[0,.04,-.06]} radius={.04} smoothness={4} receiveShadow><meshStandardMaterial map={carpet} color="#858487" roughness={1}/></RoundedBox>
     <RoundedBox position={[0,.395,-1.86]} args={[6.6,.83,.12]} radius={.05} smoothness={3} receiveShadow><meshStandardMaterial map={carpet} color="#4e4f54" roughness={1}/></RoundedBox>
@@ -327,13 +348,15 @@ function TrunkInterior() {
 function AlbumCase({kind,position,rotation}) {
   const cover=useSurface(kind);
   return <group position={position} rotation={rotation}>
-    <RoundedBox args={[1.18,.09,1.18]} radius={.025} smoothness={3} castShadow><meshPhysicalMaterial color="#d9dde0" transparent opacity={.38} roughness={.12} transmission={.05}/></RoundedBox>
+    <RoundedBox args={[1.18,.09,1.18]} radius={.025} smoothness={3} castShadow><meshStandardMaterial color="#d9dde0" transparent opacity={.38} roughness={.12} metalness={.15}/></RoundedBox>
     <mesh position={[0,.052,0]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[1.08,1.08]}/><meshStandardMaterial map={cover} roughness={.38}/></mesh>
     <MetalBar position={[-.54,.07,0]} args={[.035,.06,1.05]} color="#afb4b8"/>
   </group>;
 }
 function AlbumsObject() {
-  return <group>
+  const groupRef=useRef();
+  useStaticSubtree(groupRef);
+  return <group ref={groupRef}>
     <AlbumCase kind="black" position={[-.72,.045,-.52]} rotation={[0,-.08,0]}/>
     <AlbumCase kind="hell" position={[.76,.045,.14]} rotation={[0,.09,0]}/>
     <AlbumCase kind="razor" position={[-.62,.045,.88]} rotation={[0,-.06,0]}/>
@@ -389,7 +412,9 @@ function Picks() {
   </group>;
 }
 function Memorabilia() {
-  return <group>
+  const groupRef=useRef();
+  useStaticSubtree(groupRef);
+  return <group ref={groupRef}>
     <PaperCard kind="setlist" position={[-1.92,.114,.28]} rotation={[0,.12,0]} size={[.56,.8]}/>
     <CassetteTape position={[-1.14,.103,.14]} rotation={[0,.24,0]}/>
     <Drumsticks position={[-1.18,.103,1.02]} rotation={[0,Math.PI/2+.08,0]}/>
@@ -444,7 +469,9 @@ function CoiledCable({center,radius=.29,turns=5.5,tubeRadius=.031,color='#262930
   </group>;
 }
 function RoadGear() {
-  return <group name="road-gear">
+  const groupRef=useRef();
+  useStaticSubtree(groupRef);
+  return <group ref={groupRef} name="road-gear">
     <CoiledCable center={[-2.2,.146,1.22]} radius={.26} turns={5.5} tubeRadius={.032} color="#282b32" rotOffset={1.1}/>
     <group position={[2.72,.215,.54]} rotation={[0,-.2,0]}>
       <RoundedBox args={[.78,.22,.48]} radius={.045} smoothness={4} castShadow><meshPhysicalMaterial color="#202227" metalness={.55} roughness={.38}/></RoundedBox>
@@ -456,8 +483,10 @@ function RoadGear() {
   </group>;
 }
 function ProjectBook() {
+  const groupRef=useRef();
   const label=useSurface('archive');
-  return <group rotation={[0,-.06,0]} scale={.78}>
+  useStaticSubtree(groupRef);
+  return <group ref={groupRef} rotation={[0,-.06,0]} scale={.78}>
     <BookModel length={2.5}/>
     <mesh position={[0,.405,0]} rotation={[-Math.PI/2,0,0]} castShadow>
       <planeGeometry args={[1.13,1.47]}/><meshStandardMaterial map={label} roughness={.48}/>
@@ -465,22 +494,24 @@ function ProjectBook() {
     <mesh position={[-.62,.22,0]}><boxGeometry args={[.045,.2,2.43]}/><meshPhysicalMaterial color="#5b1714" roughness={.42} clearcoat={.4}/></mesh>
   </group>;
 }
-export default function TrunkScene({reduced,onSelect,active,paused,onReady}) {
-  return <Canvas shadows frameloop={paused?'never':'demand'} dpr={[1,1.35]} camera={{position:[0,6.9,10.8],fov:44,near:.1,far:80}} gl={{antialias:true,powerPreference:'high-performance',toneMappingExposure:1.1}} aria-hidden="true" fallback={<div className="trunk-webgl-fallback">Explore os objetos pelos botões abaixo.</div>}>
+export default function TrunkScene({reduced,quality='balanced',onSelect,active,paused,onReady}) {
+  const perf=quality==='performance';
+  const high=quality==='high';
+  return <Canvas shadows={!perf} frameloop={paused?'never':'demand'} dpr={perf?1:high?[1,1.35]:[1,1.2]} camera={{position:[0,6.0,9.0],fov:44,near:.1,far:80}} gl={{antialias:true,powerPreference:'high-performance',toneMappingExposure:1.1}} aria-hidden="true" fallback={<div className="trunk-webgl-fallback">Explore os objetos pelos botões abaixo.</div>}>
     <SceneLoading><Suspense fallback={<ScenePending/>}>
     <color attach="background" args={['#090a0c']}/><fog attach="fog" args={['#090a0c',22,36]}/>
     <hemisphereLight args={['#e2e8ef','#171316',1.35]}/>
-    <directionalLight castShadow position={[-3,7,6]} intensity={2.6} color="#fff1df" shadow-mapSize={[1024,1024]} shadow-bias={-.0004}/>
+    <directionalLight castShadow={!perf} position={[-3,7,6]} intensity={2.6} color="#fff1df" shadow-mapSize={high?[1024,1024]:[512,512]} shadow-bias={-.0004}/>
     <directionalLight position={[5,3,-2]} intensity={1.25} color="#a5b4c2"/>
     <pointLight position={[0,1.4,5.2]} intensity={6} distance={14} color="#e7a36e" decay={2}/>
-    <spotLight castShadow position={[0,5,3]} intensity={17} distance={10} angle={.53} penumbra={.85} color="#ffd6a7" shadow-mapSize={[512,512]}/>
+    <spotLight castShadow={high} position={[0,5,3]} intensity={17} distance={10} angle={.53} penumbra={.85} color="#ffd6a7" shadow-mapSize={[512,512]}/>
     <Environment resolution={64}><Lightformer intensity={3.5} color="#fff4e5" position={[-2,5,4]} scale={[7,2,1]} rotation={[-.7,0,0]}/><Lightformer intensity={1.1} color="#e6ecf2" position={[0,-1,6]} scale={[8,1.5,1]} rotation={[.3,Math.PI,0]}/><Lightformer intensity={1.5} color="#8da0b5" position={[5,1,-4]} scale={[3,5,1]} rotation={[0,Math.PI,0]}/></Environment>
     <InteriorCamera reduced={reduced}/><TrunkInterior/>
     <group position={[1.48,.1,.84]} scale={.52}><AlbumsObject/></group>
     <group position={[-.76,.22,-1.16]} rotation={[-Math.PI/2,0,-Math.PI/2+.14]}><GuitarModel height={3.45} finish="cherry"/></group>
     <Memorabilia/><RoadGear/>
-    <SelectableObject id="book" active={active} onSelect={onSelect} position={[.02,.103,.66]} highlight={[1.02,1.05]}><ProjectBook/></SelectableObject>
-    <ContactShadows position={[0,.101,-.05]} opacity={.45} scale={7.2} blur={2.5} far={4}/>
+    <SelectableObject id="book" active={active} onSelect={onSelect} position={[.02,.103,.66]} highlight={[1.02,1.05]} hitbox={[1.55,.45,2.05]} hitboxOffset={[0,.2,0]}><ProjectBook/></SelectableObject>
+    <ContactShadows frames={1} resolution={256} position={[0,.101,-.05]} opacity={.45} scale={7.2} blur={2.5} far={4}/>
     <SceneReady onReady={onReady}/>
     </Suspense></SceneLoading>
   </Canvas>;

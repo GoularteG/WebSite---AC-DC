@@ -17,10 +17,11 @@ test('first three chapters use distinct archival band photos and identify retros
   assert.ok(firstPhotos.slice(0, 2).every(image => image.kind === 'retrospective-band-photograph' && image.caption.includes('retrospectiva')));
   assert.equal(firstPhotos[2].captured, '1977');
 });
-test('every billboard has a direct licensed image URL if the Commons redirect is unavailable', () => {
+test('every billboard prefers a direct CORS-friendly upload.wikimedia.org URL first', () => {
   for (const chapter of chapters.slice(0, 8)) {
     const sources = licensedPhotoSources(chapter.image);
-    assert.ok(sources.some(url => url.startsWith('https://upload.wikimedia.org/wikipedia/commons/')));
+    assert.ok(sources[0]?.startsWith('https://upload.wikimedia.org/wikipedia/commons/'));
+    assert.ok(sources.some(url => url.startsWith('https://commons.wikimedia.org/wiki/Special:Redirect/file/')));
   }
 });
 test('billboard chapters remain spaced before the final gate and road motion is reversible', () => {

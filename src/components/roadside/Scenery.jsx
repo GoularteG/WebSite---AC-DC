@@ -1,11 +1,13 @@
-import { Suspense, useMemo, useRef } from 'react';
+import { memo, Suspense, useMemo, useRef } from 'react';
 import { ScenePending } from '../loading/SceneLoading';
 import { Shape } from 'three';
 import { SceneryResources, useSceneryResources } from './SceneryResources';
+import { createSceneryResourcePool } from './sceneryResourcePool';
 import { distanceAtProgress, roadX } from '../../data/journey';
 import { roadsideAssets } from '../../data/roadsideAssets';
 import RoadsideAsset from './RoadsideAsset';
 import HellsBell from './HellsBell';
+import { buildMergedParts, useStaticSubtree } from '../../utils/staticSceneOptimization';
 
 const darkMetal = '#211c1a';
 function Box({ position, scale, color = darkMetal, metalness = .25, roughness = .55 }) {
@@ -19,29 +21,41 @@ function Cylinder({ position, rotation, args, color = darkMetal, metalness = .35
     geometry={resources.cylinder(args)} material={resources.material(color, metalness, .48)} />;
 }
 
-function AmpCab({ width = 2.8 }) {
-  return <group>
-    <Box position={[0, 1.05, 0]} scale={[width, 2.1, 1.45]} color="#201a18" />
-    <Box position={[0, 1.05, .74]} scale={[width - .15, 1.92, .045]} color="#4b4036" />
-    {[-.68, .68].map(x => <group key={x}>
-      <Cylinder position={[x, 1.02, .79]} rotation={[Math.PI / 2, 0, 0]} args={[.43, .43, .08, 24]} color="#171719" />
-      <Cylinder position={[x, 1.02, .84]} rotation={[Math.PI / 2, 0, 0]} args={[.25, .25, .025, 24]} color="#74695c" metalness={.1} />
-      <Cylinder position={[x, 1.02, .86]} rotation={[Math.PI / 2, 0, 0]} args={[.095, .095, .025, 20]} color="#252326" />
-      <Box position={[x, 1.89, .79]} scale={[.56, .045, .035]} color="#b49867" />
-    </group>)}
-    <Box position={[0, 2.16, .76]} scale={[width - .35, .34, .08]} color="#292523" />
-    {[-.75, -.38, 0, .38, .75].map((x, i) => <Cylinder key={x} position={[x, 2.17, .82]} rotation={[Math.PI / 2, 0, 0]} args={[.055, .055, .045, 12]} color={i === 2 ? '#d7a84c' : '#a99572'} metalness={.7} />)}
-  </group>;
+let ampStackBatch = null;
+function getAmpStackBatch() {
+  if (ampStackBatch) return ampStackBatch;
+  const pool = createSceneryResourcePool();
+  const width = 3.2;
+  const parts = [
+    { geometry: pool.box(), position: [0, 1.05, 0], scale: [width, 2.1, 1.45], material: pool.material('#201a18', .25, .55) },
+    { geometry: pool.box(), position: [0, 1.05, .74], scale: [width - .15, 1.92, .045], material: pool.material('#4b4036', .25, .55) },
+    { geometry: pool.box(), position: [0, 2.16, .76], scale: [width - .35, .34, .08], material: pool.material('#292523', .25, .55) },
+    { geometry: pool.box(), position: [0, 2.6, 0], scale: [2.7, .7, 1.4], material: pool.material('#191717', .25, .55) },
+    { geometry: pool.box(), position: [0, 2.59, .72], scale: [2.5, .52, .035], material: pool.material('#302c28', .25, .55) },
+  ];
+  for (const x of [-.68, .68]) {
+    parts.push(
+      { geometry: pool.cylinder([.43, .43, .08, 24]), position: [x, 1.02, .79], rotation: [Math.PI / 2, 0, 0], material: pool.material('#171719', .35, .48) },
+      { geometry: pool.cylinder([.25, .25, .025, 24]), position: [x, 1.02, .84], rotation: [Math.PI / 2, 0, 0], material: pool.material('#74695c', .1, .48) },
+      { geometry: pool.cylinder([.095, .095, .025, 20]), position: [x, 1.02, .86], rotation: [Math.PI / 2, 0, 0], material: pool.material('#252326', .35, .48) },
+      { geometry: pool.box(), position: [x, 1.89, .79], scale: [.56, .045, .035], material: pool.material('#b49867', .25, .55) },
+    );
+  }
+  [-.75, -.38, 0, .38, .75].forEach((x, i) => {
+    parts.push({ geometry: pool.cylinder([.055, .055, .045, 12]), position: [x, 2.17, .82], rotation: [Math.PI / 2, 0, 0], material: pool.material(i === 2 ? '#d7a84c' : '#a99572', .7, .48) });
+  });
+  for (let i = 0; i < 7; i++) {
+    parts.push({ geometry: pool.cylinder([.045, .045, .04, 12]), position: [(i - 3) * .31, 2.61, .77], rotation: [Math.PI / 2, 0, 0], material: pool.material(i === 3 ? '#e9ae43' : '#c1ae8f', .35, .48) });
+  }
+  const built = buildMergedParts(parts, { bakeVertexColors: true });
+  pool.dispose();
+  ampStackBatch = built.meshes;
+  return ampStackBatch;
 }
+
 export function AmpStack() {
-  return <group>
-    <AmpCab width={3.2} />
-    <group position={[0, 2.25, 0]}>
-      <Box position={[0, .35, 0]} scale={[2.7, .7, 1.4]} color="#191717" />
-      <Box position={[0, .34, .72]} scale={[2.5, .52, .035]} color="#302c28" />
-      {Array.from({ length: 7 }, (_, i) => <Cylinder key={i} position={[(i - 3) * .31, .36, .77]} rotation={[Math.PI / 2, 0, 0]} args={[.045, .045, .04, 12]} color={i === 3 ? '#e9ae43' : '#c1ae8f'} />)}
-    </group>
-  </group>;
+  const meshes = getAmpStackBatch();
+  return <group>{meshes.map((entry, i) => <mesh key={i} geometry={entry.geometry} material={entry.material} dispose={null} />)}</group>;
 }
 function Bolt() {
   const shape = useMemo(() => { const s = new Shape(); [[.25,3.3],[-.9,.1],[-.1,.1],[-.8,-2.7],[1.1,.7],[.2,.7],[.9,3.3]].forEach(([x,y],i)=>i?s.lineTo(x,y):s.moveTo(x,y)); s.closePath(); return s; }, []);
@@ -68,9 +82,11 @@ export function LightingTower() {
     <group position={[0, 4.9, .25]}><Bolt /></group>
   </group>;
 }
-export function Landmark({ asset, eager = false, visible = true }) {
+export const Landmark = memo(function Landmark({ asset, eager = false, visible = true }) {
   const { kind } = asset;
-  return <group name={`roadside-${asset.id}`}
+  const landmarkRef = useRef();
+  useStaticSubtree(landmarkRef, [asset.id]);
+  return <group ref={landmarkRef} name={`roadside-${asset.id}`}
     visible={visible}
     position={asset.position ?? [roadX(asset.distance) + asset.side * asset.offset, -.08, -asset.distance]}
     rotation={asset.rotation} scale={asset.scale ?? 1}>
@@ -93,8 +109,8 @@ export function Landmark({ asset, eager = false, visible = true }) {
         rotation={[0, (index - 1) * -.08, 0]} scale={index === 1 ? 1.08 : .86}><AmpStack /></group>)}
     </group>}
   </group>;
-}
-export default function Scenery({ started, targetProgress }) {
+});
+function Scenery({ started, targetProgress }) {
   const position = distanceAtProgress(targetProgress);
   const visitedRef = useRef(null);
   if (!visitedRef.current) visitedRef.current = new Set();
@@ -108,3 +124,5 @@ export default function Scenery({ started, targetProgress }) {
     })}
   </group></SceneryResources>;
 }
+
+export default memo(Scenery);

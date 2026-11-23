@@ -35,12 +35,12 @@ export function InteriorCamera({ reduced }) {
   const size=useThree(s=>s.size), invalidate=useThree(s=>s.invalidate);
   const distance=useRef(null);
   useFrame(({camera},dt)=>{
-    const fit=Math.max(12.2,5.1/(Math.tan(Math.PI*22/180)*(size.width/size.height)));
+    const fit=Math.max(10.3,4.55/(Math.tan(Math.PI*22/180)*(size.width/size.height)));
     if(distance.current===null) distance.current=fit*1.1;
     distance.current=reduced?fit:MathUtils.damp(distance.current,fit,5,Math.min(dt,.1));
     if(Math.abs(distance.current-fit)>.001) invalidate();
-    camera.position.set(0,.3+distance.current*.54,distance.current*.88);
-    camera.lookAt(0,1.35,-.25);
+    camera.position.set(0,.32+distance.current*.55,distance.current*.87);
+    camera.lookAt(0,1.23,-.18);
   });
   return null;
 }

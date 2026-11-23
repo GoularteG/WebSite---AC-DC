@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import {
   BoxGeometry,
   CanvasTexture,
   CylinderGeometry,
+  Group,
+  Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
@@ -13,34 +15,77 @@ import { useThree } from '@react-three/fiber';
 import { chapters, billboardDistance, distanceAtProgress, roadX } from '../../data/journey';
 import { licensedPhotoSources } from '../../data/historyPhotos';
 import { useSceneTask } from '../loading/SceneLoading';
+import { optimizeStaticModel, useStaticSubtree } from '../../utils/staticSceneOptimization';
 
-const floodMountGeo = new BoxGeometry(.36, .2, .26);
 const floodMountMat = new MeshStandardMaterial({ color: '#38383b', metalness: .8, roughness: .38 });
-const floodArmGeo = new BoxGeometry(.085, 1.65, .085);
 const floodArmMat = new MeshStandardMaterial({ color: '#67666a', metalness: .8, roughness: .35 });
-const floodHeadGeo = new BoxGeometry(.65, .48, .25);
 const floodHeadMat = new MeshStandardMaterial({ color: '#313238', metalness: .7, roughness: .4 });
-const floodLensGeo = new BoxGeometry(.53, .36, .025);
 const floodLensMat = new MeshStandardMaterial({ color: '#e5d5ae', emissive: '#ffe4b4', emissiveIntensity: 2.2, toneMapped: false });
-const floodCoreGeo = new BoxGeometry(.38, .22, .015);
 const floodCoreMat = new MeshBasicMaterial({ color: '#fff1d2', toneMapped: false });
-const floodBracketGeo = new BoxGeometry(.055, .32, .26);
 const floodBracketMat = new MeshStandardMaterial({ color: '#7b7770', metalness: .8, roughness: .4 });
 
-const postGeo = new CylinderGeometry(.21, .27, 6.6, 8);
 const postMat = new MeshStandardMaterial({ color: '#332c2b', metalness: .72, roughness: .55 });
-const beamGeo = new BoxGeometry(11.85, .16, .25);
 const beamMat = new MeshStandardMaterial({ color: '#675046', metalness: .74, roughness: .47 });
-const capGeo = new BoxGeometry(12.5, .28, .42);
 const capMat = new MeshStandardMaterial({ color: '#201a1b', metalness: .78, roughness: .42 });
-const backingGeo = new BoxGeometry(12.3, 6.2, .44);
 const backingMat = new MeshStandardMaterial({ color: '#1b1718', metalness: .62, roughness: .53 });
 const posterGeo = new PlaneGeometry(11.8, 5.9);
-const sideTrimGeo = new BoxGeometry(.16, 6.2, .2);
-const bottomTrimGeo = new BoxGeometry(12.25, .14, .2);
 const trimMat = new MeshStandardMaterial({ color: '#7f3f35', metalness: .72, roughness: .48 });
 
-function BillboardFloodlights({ active, hostLights, visible }) {
+let staticBillboardBatch = null;
+function getStaticBillboardBatch() {
+  if (staticBillboardBatch) return staticBillboardBatch;
+  const root = new Group();
+  const tempGeos = [
+    new BoxGeometry(.36, .2, .26), // 0: floodMount
+    new BoxGeometry(.085, 1.65, .085), // 1: floodArm
+    new BoxGeometry(.65, .48, .25), // 2: floodHead
+    new BoxGeometry(.53, .36, .025), // 3: floodLens
+    new BoxGeometry(.38, .22, .015), // 4: floodCore
+    new BoxGeometry(.055, .32, .26), // 5: floodBracket
+    new CylinderGeometry(.21, .27, 6.6, 8), // 6: post
+    new BoxGeometry(11.85, .16, .25), // 7: beam
+    new BoxGeometry(12.5, .28, .42), // 8: cap
+    new BoxGeometry(12.3, 6.2, .44), // 9: backing
+    new BoxGeometry(.16, 6.2, .2), // 10: sideTrim
+    new BoxGeometry(12.25, .14, .2), // 11: bottomTrim
+  ];
+  const add = (geo, mat, pos, rot) => {
+    const mesh = new Mesh(geo, mat);
+    if (pos) mesh.position.set(...pos);
+    if (rot) mesh.rotation.set(...rot);
+    root.add(mesh);
+  };
+  for (const x of [-4.5, 4.5]) add(tempGeos[6], postMat, [x, 3.3, -.39]);
+  add(tempGeos[7], beamMat, [0, 2.35, -.48]);
+  add(tempGeos[8], capMat, [0, 8.7, -.42]);
+  add(tempGeos[9], backingMat, [0, 5.45, -.25]);
+  for (const x of [-6.08, 6.08]) add(tempGeos[10], trimMat, [x, 5.45, .035]);
+  add(tempGeos[11], trimMat, [0, 2.4, .035]);
+  for (const x of [-4, 0, 4]) {
+    add(tempGeos[0], floodMountMat, [x, 2.25, .28]);
+    add(tempGeos[1], floodArmMat, [x, 2.02, 1.04], [1.87, 0, 0]);
+    const head = new Group();
+    head.position.set(x, 1.8, 1.85);
+    head.rotation.set(-2.2, 0, 0);
+    head.add(new Mesh(tempGeos[2], floodHeadMat));
+    const lens = new Mesh(tempGeos[3], floodLensMat); lens.position.set(0, 0, .135); head.add(lens);
+    const core = new Mesh(tempGeos[4], floodCoreMat); core.position.set(0, 0, .16); head.add(core);
+    for (const side of [-.35, .35]) {
+      const bracket = new Mesh(tempGeos[5], floodBracketMat); bracket.position.set(side, 0, -.035); head.add(bracket);
+    }
+    root.add(head);
+  }
+  const optimized = optimizeStaticModel(root, { bakeVertexColors: true, stripLines: false, freezeMatrices: true });
+  tempGeos.forEach(geo => geo.dispose());
+  staticBillboardBatch = optimized.group.children.map(mesh => ({ geometry: mesh.geometry, material: mesh.material }));
+  return staticBillboardBatch;
+}
+
+const setBodyCursor = next => {
+  if (document.body.style.cursor !== next) document.body.style.cursor = next;
+};
+
+function BillboardFloodlights({ active, hostLights }) {
   const light = useRef(null);
   const target = useMemo(() => {
     const obj = new Object3D();
@@ -59,18 +104,6 @@ function BillboardFloodlights({ active, hostLights, visible }) {
   return <group name="billboard-uplights">
     <primitive object={target}/>
     {hostLights && <spotLight ref={light} target={target} position={[0, 1.93, 2.4]} color="#ffe4bc" intensity={active ? 185 : 0} distance={15} angle={1.18} penumbra={.75} decay={1.8} castShadow={false}/>}
-    <group visible={visible}>
-      {[-4,0,4].map(x=><group key={x}>
-        <mesh position={[x,2.25,.28]} geometry={floodMountGeo} material={floodMountMat} dispose={null}/>
-        <mesh position={[x,2.02,1.04]} rotation={[1.87,0,0]} geometry={floodArmGeo} material={floodArmMat} dispose={null}/>
-        <group position={[x,1.8,1.85]} rotation={[-2.2,0,0]}>
-          <mesh geometry={floodHeadGeo} material={floodHeadMat} dispose={null}/>
-          <mesh position={[0,0,.135]} geometry={floodLensGeo} material={floodLensMat} dispose={null}/>
-          <mesh position={[0,0,.16]} geometry={floodCoreGeo} material={floodCoreMat} dispose={null}/>
-          {[-.35,.35].map(side=><mesh key={side} position={[side,0,-.035]} geometry={floodBracketGeo} material={floodBracketMat} dispose={null}/>)}
-        </group>
-      </group>)}
-    </group>
   </group>;
 }
 
@@ -197,12 +230,14 @@ function getPoster(cache, chapter) {
   return poster;
 }
 
-function Billboard({ chapter, index, poster, onSelect, loadPhoto, activeLighting, hostLights, visible = true }) {
+const Billboard = memo(function Billboard({ chapter, index, poster, onSelect, loadPhoto, activeLighting, hostLights, visible = true }) {
   const mobile = useThree(state => state.size.width < 761);
   const invalidate = useThree(state => state.invalidate);
   const begin = useSceneTask();
+  const groupRef = useRef();
+  const staticMeshes = getStaticBillboardBatch();
   useEffect(() => {
-    if (!visible) document.body.style.cursor = '';
+    if (!visible) setBodyCursor('');
   }, [visible]);
   useEffect(() => {
     if (poster.fontsDone) return;
@@ -251,23 +286,19 @@ function Billboard({ chapter, index, poster, onSelect, loadPhoto, activeLighting
   }, [chapter, invalidate, poster, loadPhoto, begin]);
   const distance = billboardDistance(chapter, mobile);
   const side = mobile ? (index === 0 ? -1 : 1) : index % 2 ? 1 : -1;
-  return <group position={[roadX(distance) + side * (mobile ? 9.5 : 14), 0, -distance]} rotation={[0, side * -.11, 0]} scale={mobile ? .72 : 1.12}>
+  useStaticSubtree(groupRef, [distance, side, mobile, hostLights]);
+  return <group ref={groupRef} position={[roadX(distance) + side * (mobile ? 9.5 : 14), 0, -distance]} rotation={[0, side * -.11, 0]} scale={mobile ? .72 : 1.12}>
     <group visible={visible}>
-      {[-4.5, 4.5].map(x => <mesh key={x} position={[x, 3.3, -.39]} geometry={postGeo} material={postMat} dispose={null} />)}
-      <mesh position={[0, 2.35, -.48]} geometry={beamGeo} material={beamMat} dispose={null} />
-      <mesh position={[0, 8.7, -.42]} geometry={capGeo} material={capMat} dispose={null} />
-      <mesh position={[0, 5.45, -.25]} geometry={backingGeo} material={backingMat} dispose={null} />
-      <mesh position={[0, 5.45, .008]} geometry={posterGeo} onClick={onSelect ? event => { event.stopPropagation(); document.body.style.cursor = ''; onSelect(chapter); } : undefined} onPointerOver={onSelect ? event => { event.stopPropagation(); document.body.style.cursor = 'pointer'; } : undefined} onPointerOut={onSelect ? () => { document.body.style.cursor = ''; } : undefined}>
+      {staticMeshes.map((entry, idx) => <mesh key={idx} geometry={entry.geometry} material={entry.material} dispose={null} />)}
+      <mesh position={[0, 5.45, .008]} geometry={posterGeo} onClick={onSelect ? event => { event.stopPropagation(); setBodyCursor(''); onSelect(chapter); } : undefined} onPointerOver={onSelect ? event => { event.stopPropagation(); setBodyCursor('pointer'); } : undefined} onPointerOut={onSelect ? () => { setBodyCursor(''); } : undefined}>
         <meshStandardMaterial map={poster.texture} emissiveMap={poster.texture} emissive="#ffffff" emissiveIntensity={.22} roughness={.95} metalness={0} />
       </mesh>
-      {[-6.08, 6.08].map(x => <mesh key={x} position={[x, 5.45, .035]} geometry={sideTrimGeo} material={trimMat} dispose={null} />)}
-      <mesh position={[0, 2.4, .035]} geometry={bottomTrimGeo} material={trimMat} dispose={null} />
     </group>
-    <BillboardFloodlights active={activeLighting} hostLights={hostLights} visible={visible} />
+    <BillboardFloodlights active={activeLighting} hostLights={hostLights} />
   </group>;
-}
+});
 
-export default function HistoryBillboards({ onSelect, targetProgress }) {
+function HistoryBillboards({ onSelect, targetProgress }) {
   const distance = distanceAtProgress(targetProgress);
   const mobile = useThree(state => state.size.width < 761);
   const postersRef = useRef(null);
@@ -314,3 +345,5 @@ export default function HistoryBillboards({ onSelect, targetProgress }) {
     })}
   </group>;
 }
+
+export default memo(HistoryBillboards);

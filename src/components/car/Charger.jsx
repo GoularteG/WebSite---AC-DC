@@ -1,10 +1,12 @@
-import { useMemo, useRef, useEffect } from 'react';
+import { memo, useMemo, useRef, useEffect } from 'react';
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { Box3, Vector3 } from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { carAsset } from '../../data/assets';
-export default function Charger({ distance, onReady }) {
+import { optimizeStaticModel } from '../../utils/staticSceneOptimization';
+
+function Charger({ distance, onReady }) {
   const gltf = useGLTF(carAsset.url);
   const wheels = useRef([]);
   const model = useMemo(() => {
@@ -25,7 +27,9 @@ export default function Charger({ distance, onReady }) {
     root.traverse(object => {
       if (object.isLineSegments) object.visible = false; // SketchUp drafting overlays, retained in source
       if (!object.isMesh) return;
-      object.castShadow = true; object.receiveShadow = true;
+      const isGlass = !Array.isArray(object.material) && object.material?.name === 'Translucent_Glass_Gray_1';
+      object.castShadow = !isGlass;
+      object.receiveShadow = true;
       const tune = original => {
         if (materials.has(original)) return materials.get(original);
         const material = original.clone();
@@ -46,17 +50,29 @@ export default function Charger({ distance, onReady }) {
       };
       object.material = Array.isArray(object.material) ? object.material.map(tune) : tune(object.material);
     });
+    if (carAsset.wheelNames.length === 0) {
+      const optimized = optimizeStaticModel(root, { bakeVertexColors: true, stripLines: true, freezeMatrices: true });
+      optimized.group.userData.ownedMaterials = [...materials.values(), ...optimized.materials];
+      optimized.group.userData.ownedGeometries = optimized.geometries;
+      return optimized.group;
+    }
     root.userData.ownedMaterials = [...materials.values()];
+    root.userData.ownedGeometries = [];
     return root;
   }, [gltf.scene]);
-  useEffect(() => () => model.userData.ownedMaterials.forEach(material => material.dispose()), [model]);
+  useEffect(() => () => {
+    model.userData.ownedMaterials.forEach(material => material.dispose());
+    model.userData.ownedGeometries.forEach(geometry => geometry.dispose());
+  }, [model]);
   const lastDistance = useRef(NaN);
   useEffect(() => { wheels.current = carAsset.wheelNames.map(name => model.getObjectByName(name)).filter(Boolean).map(object => ({ object, initial: object.rotation[carAsset.wheelAxis] })); }, [model]);
   useFrame(() => {
-    if (distance.current === lastDistance.current) return;
+    if (wheels.current.length === 0 || distance.current === lastDistance.current) return;
     lastDistance.current = distance.current;
     wheels.current.forEach(({ object, initial }) => { object.rotation[carAsset.wheelAxis] = initial - distance.current / carAsset.wheelRadius; });
   });
   useEffect(() => { onReady?.(); }, [onReady]);
   return <primitive object={model} dispose={null} />;
 }
+
+export default memo(Charger);

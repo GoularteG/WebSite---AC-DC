@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { BackSide, Color } from 'three';
 import { infernoMix } from '../../data/finale';
@@ -63,7 +63,7 @@ varying vec3 vDirection;
     gl_FragColor = vec4(color * 1.1, 1.);
   }`;
 
-export default function Atmosphere({ distance, ghostActive = false, reduced = false }) {
+function Atmosphere({ distance, ghostActive = false, reduced = false }) {
   const sky = useRef(), skyMaterial = useRef(), fog = useRef(), sun = useRef(), ambient = useRef();
   const pulse = useRef(0), musicActive = useRef(false);
   const storm = useRef({ flash: 0, lastStrike: -10000, zone: -1, x: .32, energy: 0 });
@@ -162,3 +162,5 @@ export default function Atmosphere({ distance, ghostActive = false, reduced = fa
     <DesertLandscape />
   </>;
 }
+
+export default memo(Atmosphere);

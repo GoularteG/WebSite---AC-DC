@@ -3,7 +3,7 @@ export function licensedPhotoSources(image) {
   const filename = image.sourceUrl.split('/File:')[1];
   return [
     image.thumbnailUrl,
-    filename ? `https://commons.wikimedia.org/wiki/Special:Redirect/file/${filename}?width=960` : null,
     image.fallbackUrl,
+    filename ? `https://commons.wikimedia.org/wiki/Special:Redirect/file/${filename}?width=960` : null,
   ].filter(Boolean);
 }

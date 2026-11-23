@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import {
   AdditiveBlending,
@@ -10,6 +10,7 @@ import {
   SRGBColorSpace,
 } from 'three';
 import { infernoMix } from '../../data/finale';
+import { useStaticSubtree } from '../../utils/staticSceneOptimization';
 
 // Exact headlight coordinates measured from charger-1970-original.glb (Mesh 12 lenses & Mesh 10 reflectors):
 // Outer-Left:  x = -0.6863, y = 0.5738, z = -2.472
@@ -192,7 +193,8 @@ function createTaillightGlowTexture() {
   return texture;
 }
 
-export default function Headlights({ distance, groundProjection = true }) {
+function Headlights({ distance, groundProjection = true }) {
+  const groupRef = useRef();
   const frontSpot = useRef();
   const frontTarget = useMemo(() => new Object3D(), []);
   const baseColor = useMemo(() => new Color('#ffe9bf'), []);
@@ -224,6 +226,7 @@ export default function Headlights({ distance, groundProjection = true }) {
       frontSpot.current.updateMatrixWorld(true);
     }
   }, [frontTarget]);
+  useStaticSubtree(groupRef, [groundProjection]);
 
   useEffect(
     () => () => {
@@ -248,7 +251,7 @@ export default function Headlights({ distance, groundProjection = true }) {
   const beamPitch = Math.PI / 2 - 0.022;
 
   return (
-    <group name="charger-headlights">
+    <group ref={groupRef} name="charger-headlights">
       {/* Central target and unified SpotLight (visual dual-beam separation comes from the 4 bulbs, 2 volumetric cones, and dual ground projection) */}
       <primitive object={frontTarget} position={[0, -0.35, -36]} />
       <spotLight
@@ -368,3 +371,5 @@ export default function Headlights({ distance, groundProjection = true }) {
     </group>
   );
 }
+
+export default memo(Headlights);

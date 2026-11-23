@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { useGLTF } from '@react-three/drei';
 import { Box3, Color, DoubleSide, MeshPhysicalMaterial, Vector3 } from 'three';
+import { optimizeStaticModel } from '../../utils/staticSceneOptimization';
 
 const modelCache = new WeakMap();
 
@@ -11,10 +12,10 @@ function getCachedModel(scene, asset) {
     modelCache.set(scene, byAsset);
   }
   const key = `${asset.id ?? ''}:${asset.finish ?? ''}:${asset.height}`;
-  let root = byAsset.get(key);
-  if (root) return root;
+  let cached = byAsset.get(key);
+  if (cached) return cached;
 
-  root = scene.clone(true);
+  const root = scene.clone(true);
   const materials = new Map();
   root.traverse(child => {
     if (!child.isMesh) return;
@@ -36,16 +37,21 @@ function getCachedModel(scene, asset) {
   bounds.setFromObject(root);
   const center = bounds.getCenter(new Vector3());
   root.position.set(-center.x, -bounds.min.y, -center.z);
-  root.userData.ownedMaterials = [...materials.values()];
-  byAsset.set(key, root);
-  return root;
+
+  const optimized = optimizeStaticModel(root, { bakeVertexColors: false, stripLines: true, freezeMatrices: true });
+  optimized.group.userData.ownedMaterials = [...materials.values(), ...optimized.materials];
+  optimized.group.userData.ownedGeometries = optimized.geometries;
+  byAsset.set(key, optimized.group);
+  return optimized.group;
 }
 
 // A single loader keeps licensed GLBs reusable without coupling road scenery
 // to the trunk UI. Source meshes and textures are retained; only the optional
 // guitar finish and world-space presentation are adapted.
-export default function RoadsideAsset({ asset }) {
+function RoadsideAsset({ asset }) {
   const { scene } = useGLTF(asset.modelPath);
   const model = useMemo(() => getCachedModel(scene, asset), [asset, scene]);
   return <primitive object={model} dispose={null} />;
 }
+
+export default memo(RoadsideAsset);

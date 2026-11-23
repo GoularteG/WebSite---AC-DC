@@ -1,10 +1,11 @@
-import { useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 import { useGLTF } from '@react-three/drei';
 import { Box3, Vector3 } from 'three';
+import { freezeStaticObject } from '../../utils/staticSceneOptimization';
 
 export const BOOK_URL='/models/book-encyclopedia.glb';
 
-export default function BookModel({length=2.55,...props}) {
+function BookModel({length=2.55,...props}) {
   const {scene}=useGLTF(BOOK_URL);
   const model=useMemo(()=>{
     const root=scene.clone(true);
@@ -28,8 +29,10 @@ export default function BookModel({length=2.55,...props}) {
     root.position.y-=centered.min.y-center.y;
     root.userData.ownedMaterials=[];
     root.traverse(child=>{if(child.isMesh&&child.material)root.userData.ownedMaterials.push(child.material);});
-    return root;
+    return freezeStaticObject(root);
   },[scene,length]);
   useEffect(()=>()=>model.userData.ownedMaterials.forEach(material=>material.dispose()),[model]);
   return <group name="uploaded-encyclopedia-book" {...props}><primitive object={model} dispose={null}/></group>;
 }
+
+export default memo(BookModel);

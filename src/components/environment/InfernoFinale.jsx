@@ -1,16 +1,18 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { BufferGeometry, CatmullRomCurve3, Color, Float32BufferAttribute, Object3D, Shape, Vector3 } from 'three';
 import HellLandscape from './HellLandscape';
 import { lavaSurfaceHeight } from './lavaGeometry';
 import { roadX } from '../../data/journey';
 import { FINAL_GATE_DISTANCE, FINAL_STOP_DISTANCE, infernoMix } from '../../data/finale';
+import { useStaticSubtree } from '../../utils/staticSceneOptimization';
 
 const gateX = roadX(FINAL_GATE_DISTANCE);
 const gateAngle = -Math.atan((roadX(FINAL_GATE_DISTANCE + .1) - roadX(FINAL_GATE_DISTANCE - .1)) / .2);
 const hash = seed => { const n = Math.sin(seed * 127.1 + 311.7) * 43758.5453; return n - Math.floor(n); };
 
 function Monument({ molten }) {
+  const groupRef = useRef();
   const arch = useMemo(() => {
     const shape = new Shape();
     [[-14,0],[-15,13],[-12,21],[-6,25],[0,26],[6,25],[12,21],[15,13],[14,0],[9,0],[9,12],[7,17],[0,21],[-7,17],[-9,12],[-9,0]]
@@ -23,7 +25,8 @@ function Monument({ molten }) {
   const bolt = useMemo(() => {
     const s=new Shape(); [[.4,2],[-.8,.1],[0,.1],[-.5,-1.7],[1,.6],[.2,.6],[.7,2]].forEach(([x,y],i)=>i?s.lineTo(x,y):s.moveTo(x,y)); s.closePath(); return s;
   }, []);
-  return <group position={[gateX, -.05, -FINAL_GATE_DISTANCE]} rotation={[0,gateAngle,0]}>
+  useStaticSubtree(groupRef);
+  return <group ref={groupRef} position={[gateX, -.05, -FINAL_GATE_DISTANCE]} rotation={[0,gateAngle,0]}>
     <mesh>
       <extrudeGeometry args={[arch, { depth: 5, bevelEnabled: true, bevelSize: .45, bevelThickness: .5, bevelSegments: 2, steps: 1 }]} />
       <meshStandardMaterial color="#211b1c" roughness={.94} metalness={.12} />
@@ -82,6 +85,7 @@ function LavaChannels({ material, groupRef }) {
     }
     const geometry=new BufferGeometry(); geometry.setAttribute('position',new Float32BufferAttribute(points,3)); geometry.setIndex(indices); geometry.computeVertexNormals(); return geometry;
   }, []);
+  useStaticSubtree(groupRef);
   return <group ref={groupRef}>
     <mesh geometry={channels}><meshStandardMaterial ref={material} color="#fa7d24" emissive="#ee3908" emissiveIntensity={1.7} roughness={.7} toneMapped={false} /></mesh>
     {[3,5,7].map(offset => <mesh key={offset} position={[roadX(FINAL_STOP_DISTANCE+offset),.027,-FINAL_STOP_DISTANCE-offset]}>
@@ -137,7 +141,7 @@ function Atmospherics({ distance, quality, reduced, ghostActive }) {
 
 // Fixed world geometry; the existing vehicle/camera traversal supplies the parallax.
 // No extra lights, shadow maps, textures, bloom passes or perpetual animation loop.
-export default function InfernoFinale({ distance, quality, reduced, ghostActive = false }) {
+function InfernoFinale({ distance, quality, reduced, ghostActive = false }) {
   const world=useRef(), molten=useRef(), lava=useRef(), lavaGroup=useRef(), lastMix=useRef(-1);
   useFrame(({ camera })=>{
     const s=ghostActive ? -camera.position.z : distance.current;
@@ -155,3 +159,5 @@ export default function InfernoFinale({ distance, quality, reduced, ghostActive 
     <Atmospherics distance={distance} quality={quality} reduced={reduced} ghostActive={ghostActive} />
   </group>;
 }
+
+export default memo(InfernoFinale);
