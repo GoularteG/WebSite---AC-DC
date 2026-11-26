@@ -33,7 +33,7 @@ export const entries = [
     label: '04 / THE BACKSTAGE',
     title: 'O processo coube no porta-malas.',
     paragraphs: [
-      'The Making Of precisava pertencer à viagem. Surgiu então um porta-malas de roqueiro com livro, guitarra, CDs, pneu e lembranças de estrada. Como a tampa e o interior do carro não estavam separados para uma abertura segura, foi criada uma cena 3D própria. A animação de estacionar acabou removida; clicar na seção provoca apenas um zoom para a traseira.',
+      'The Making Of precisava pertencer à viagem. Surgiu então um porta-malas de roqueiro com livro, guitarra, CDs, pneu e lembranças de estrada. Como a tampa traseira do modelo original vinha fechada na mesma malha da carroceria, ela foi recortada em código para abrir o próprio Charger. A animação de estacionar acabou removida; clicar na seção provoca apenas um zoom para a traseira.',
       'Referências visuais levaram ao acabamento preto e à desordem intencional. Os modelos enviados para guitarra e livro foram integrados à composição. O livro ficou no centro e tornou-se o único objeto clicável; os demais contam a história do ambiente sem competir pela atenção.',
     ],
   },
